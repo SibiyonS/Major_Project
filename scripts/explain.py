@@ -421,7 +421,7 @@ def run_single_audio_pipeline(audio_path: str, model_path: str, gemini_model: st
     )
 
     attention_base64 = attention_to_base64(attn_weights)
-    '''try:
+    try:
         explanation = generate_reason_with_gemini(
             pred,
             score,
@@ -434,14 +434,7 @@ def run_single_audio_pipeline(audio_path: str, model_path: str, gemini_model: st
         f"Gemini failed: {e}\n"
         f"Prediction: {pred} (score={score:.3f}, threshold={threshold:.2f}).\n"
         "Grad-CAM and attention outputs are generated and saved."
-        )'''
-    
-     explanation = (
-        f"Gemini failed: {e}\n"
-        f"Prediction: {pred} (score={score:.3f}, threshold={threshold:.2f}).\n"
-        "Grad-CAM and attention outputs are generated and saved."
-     )
-
+        )
     return {
         "prediction": pred,
         "fake_probability": score,

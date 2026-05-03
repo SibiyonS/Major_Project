@@ -243,6 +243,7 @@ def load_model(model_path: str, device: str) -> CnnBiLstmDetector:
 
 device = "cuda" if torch.cuda.is_available() else "cpu"
 model = load_model(DEFAULT_MODEL_PATH, device)
+model.eval()
 
 import numpy as np
 from typing import Tuple, Dict, List
@@ -343,6 +344,8 @@ def classify_audio_from_chunks(
     }
 
     return label, float(score), debug
+
+
 
 '''def _publish_latest_images(grad_path: Path, attn_path: Path):
     shutil.copy2(grad_path, XAI_DIR / "gradcam_overlay.png")
@@ -743,8 +746,7 @@ runBtn.onclick = async () => {
     gradEl.src = "data:image/png;base64," + data.gradcam_image;
     attnEl.src = "data:image/png;base64," + data.attention_image;
     statusEl.textContent = 'Analysis completed successfully.';
-    downloadUrl = data.report_download_url;
-    downloadBtn.disabled = !downloadUrl;
+    downloadBtn.disabled = false;
     reportState.textContent = downloadUrl ? 'Ready to download' : 'Not available';
   } catch (err) { statusEl.textContent = 'Failed: ' + err.message; }
   finally { runBtn.disabled = false; pickBtn.disabled = false; loaderWrap.style.display = 'none'; }
@@ -959,7 +961,8 @@ def analyze_audio():
         "attention_image": result["attention_image"],
         "timestamp_utc": timestamp_utc,
     }
-   return jsonify({
+
+    return jsonify({
         "prediction": result["prediction"],
         "fake_probability": result["fake_probability"],
         "threshold": result["threshold"],
@@ -969,7 +972,6 @@ def analyze_audio():
         "timestamp_utc": timestamp_utc,
         "debug_summary": result["debug"],
     })
-
 
 @app.get("/download/report/pdf")
 def download_report_pdf():

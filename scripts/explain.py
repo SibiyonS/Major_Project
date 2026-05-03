@@ -35,10 +35,10 @@ def base64_to_pil(b64):
 DEFAULT_MODEL_PATH = "artifacts/models/best_cnn_bilstm.pt"
 DEFAULT_GEMINI_MODEL = "gemini-2.5-flash"
 GEMINI_API_KEYS = [
-    "AQ.Ab8RN6JvQ0wOOVYfm-7kJ68Wo88UyNN9EcIovTLEIU2j0XULaA",
-    "AQ.Ab8RN6JXs9N2UsGOtFdvzSjEfbBMOdzBqcAV6R1Orf6ULjlQZA",
-    "AQ.Ab8RN6I_wSOjm_WDSubPJBGxtIZamB74h9qR2WaVbUXBYralxg",
-    "AQ.Ab8RN6LohIh3VP0pnn_vfuick2aN1uX6TgpBRa6-wL4wJHixTg",
+    "AIzaSyBuphNZgPW2s5WA4BjnbTcA-fkZPD3y_mk",
+    "AIzaSyBvnSF3ryPrCh8_bF02bf-7JkkUK3jTlK8",
+    "AIzaSyCkaCQWI0ygUm79VZGLWt02JWsS9pIk4wo",
+    "AIzaSyA84nqtzizWu6mREHKnrxebNF8V6HFidho",
 ]
 ALLOWED_AUDIO_EXTENSIONS = {"wav", "mp3", "flac", "m4a", "ogg"}
 

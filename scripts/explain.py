@@ -11,7 +11,8 @@ from typing import Dict, Tuple
 import librosa
 import matplotlib
 
-matplotlib.use("Agg")
+import matplotlib.pyplot as plt
+plt.switch_backend("Agg")   # ensures non-GUI backend
 
 import matplotlib.image as mpimg
 import matplotlib.pyplot as plt
@@ -41,6 +42,9 @@ GEMINI_API_KEYS = [
 ]
 ALLOWED_AUDIO_EXTENSIONS = {"wav", "mp3", "flac", "m4a", "ogg"}
 
+device = "cuda" if torch.cuda.is_available() else "cpu"
+model = load_model(model_path, device)
+model.eval()
 
 def _load_runtime_threshold(default: float = 0.563) -> float:
     summary_path = MODELS_DIR / "summary.json"
@@ -102,7 +106,7 @@ def gradcam_for_sample(model: CnnBiLstmDetector, x: torch.Tensor) -> Tuple[np.nd
     model.train(was_training)
     return cam_np, attn_np, float(prob.detach().cpu().item())
 
-def generate_reason_with_gemini(pred, score, cam_path, attn_path, model_name):
+'''def generate_reason_with_gemini(pred, score, cam_path, attn_path, model_name):
     import google.generativeai as genai
     from PIL import Image
 
@@ -136,7 +140,39 @@ def generate_reason_with_gemini(pred, score, cam_path, attn_path, model_name):
             last_error = e
             continue
 
-    return f"All keys failed. Last error: {last_error}"
+    return f"All keys failed. Last error: {last_error}"'''
+
+
+def generate_reason_with_gemini(pred, score, cam_img, attn_img, model_name):
+    import google.generativeai as genai
+
+    confidence = "High" if score > 0.8 else ("Moderate" if score > 0.6 else "Low")
+
+    for api_key in GEMINI_API_KEYS:
+        try:
+            genai.configure(api_key=api_key)
+            model = genai.GenerativeModel(model_name)
+
+            response = model.generate_content([
+                {
+                    "role": "user",
+                    "parts": [
+                        {"text": "Explain this deepfake detection result in simple terms."},
+                        {"text": f"Prediction: {pred}, Score: {score:.3f}, Confidence: {confidence}"},
+                        cam_img,
+                        attn_img
+                    ]
+                }
+            ])
+
+            if response.text:
+                return response.text.strip()
+
+        except Exception as e:
+            print(f"[Gemini error] {e}")
+            continue
+
+    return "Explanation generation failed."
 
 import io
 import base64
@@ -170,7 +206,7 @@ def gradcam_to_base64(mel, cam, attn, title, cfg, audio_path):
     plt.tight_layout()
 
     buf = io.BytesIO()
-    plt.savefig(buf, format="png", dpi=200)
+    plt.savefig(buf, format="png", dpi=100)
     plt.close()
     buf.seek(0)
 
@@ -183,7 +219,7 @@ def attention_to_base64(attn):
     plt.title("Attention")
 
     buf = io.BytesIO()
-    plt.savefig(buf, format="png", dpi=200)
+    plt.savefig(buf, format="png", dpi=100)
     plt.close()
     buf.seek(0)
 
@@ -315,14 +351,13 @@ def classify_audio_from_chunks(
     shutil.copy2(grad_path, XAI_DIR / "gradcam_overlay.png")
     shutil.copy2(attn_path, XAI_DIR / "attention_weights.png")'''
 
-
 def run_single_audio_pipeline(audio_path: str, model_path: str, gemini_model: str) -> dict:
     device = "cuda" if torch.cuda.is_available() else "cpu"
+    global model
     cfg = AudioConfig()
     threshold = _load_runtime_threshold(0.563)
 
     XAI_DIR.mkdir(parents=True, exist_ok=True)
-    model = load_model(model_path, device)
     features = load_and_preprocess_audio(audio_path, cfg)
     print(f"[pipeline] uploaded_file={audio_path}")
     print(f"[pipeline] chunks_extracted={len(features)}")
@@ -397,19 +432,15 @@ attention_base64 = attention_to_base64(attn_weights)
             "Grad-CAM and attention outputs are generated and saved."
         )
 
-    out_txt = XAI_DIR / "gemini_explanation.txt"
-    out_txt.write_text(explanation, encoding="utf-8")
-
     return {
-        "prediction": pred,
-        "fake_probability": score,
-        "threshold": threshold,
-        "debug": debug,
-        "explanation": explanation,
-        "gradcam_path": str(overlay_path),
-        "attention_path": str(attention_path),
-        "text_path": str(out_txt),
-    }
+    "prediction": pred,
+    "fake_probability": score,
+    "threshold": threshold,
+    "debug": debug,
+    "explanation": explanation,
+    "gradcam_image": gradcam_base64,
+    "attention_image": attention_base64,
+}
 
 
 def _is_allowed_file(filename: str) -> bool:
@@ -718,7 +749,29 @@ runBtn.onclick = async () => {
   } catch (err) { statusEl.textContent = 'Failed: ' + err.message; }
   finally { runBtn.disabled = false; pickBtn.disabled = false; loaderWrap.style.display = 'none'; }
 };
-downloadBtn.onclick = () => { if(downloadUrl){ window.location.href = downloadUrl; } };
+downloadBtn.onclick = async () => {
+  const payload = {
+    prediction: predEl.textContent,
+    fake_probability: parseFloat(probEl.textContent),
+    explanation: explainEl.textContent,
+    gradcam_image: gradEl.src.split(",")[1],
+    attention_image: attnEl.src.split(",")[1]
+  };
+
+  const res = await fetch("/api/download-pdf", {
+    method: "POST",
+    headers: {"Content-Type": "application/json"},
+    body: JSON.stringify(payload)
+  });
+
+  const blob = await res.blob();
+  const url = window.URL.createObjectURL(blob);
+
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = "report.pdf";
+  a.click();
+};
 </script>
 """
     return render_template_string(_shell("Deepfake Voice Detection - Analyzer", content))
@@ -807,78 +860,61 @@ def _to_data_uri(image_path: Path) -> str:
     return f"data:image/{mime};base64,{data}"
 
 
-def _write_report_doc(report_data: dict) -> Path:
-    report_path = XAI_DIR / "forensic_report.doc"
-    grad_uri = _to_data_uri(Path(report_data["gradcam_path"]))
-    attn_uri = _to_data_uri(Path(report_data["attention_path"]))
-    html_doc = f"""<!doctype html>
-<html lang="en"><head><meta charset="utf-8"/><title>Forensic Deepfake Voice Report</title></head>
-<body>
-<h1>Digital Forensics Voice Authenticity Report</h1>
-<p>Generated at: {report_data['timestamp_utc']} | Audio file: {report_data['audio_filename']}</p>
-<p>Prediction: {report_data['prediction']} | Fake probability: {report_data['fake_probability']:.4f} | Threshold: {report_data.get('threshold', 0.5):.2f}</p>
-<pre>{report_data['explanation']}</pre>
-<img src="{grad_uri}" alt="gradcam"/>
-<img src="{attn_uri}" alt="attention"/>
-</body></html>"""
-    report_path.write_text(html_doc, encoding="utf-8")
-    return report_path
+from reportlab.platypus import SimpleDocTemplate, Paragraph, Image as RLImage, Spacer
+from reportlab.lib.styles import getSampleStyleSheet
+from reportlab.lib.pagesizes import A4
+from reportlab.lib.utils import ImageReader
+import io
+import base64
+
+def generate_pdf_in_memory(report_data):
+    buffer = io.BytesIO()
+    doc = SimpleDocTemplate(buffer, pagesize=A4)
+    styles = getSampleStyleSheet()
+
+    elements = []
+
+    elements.append(Paragraph("Deepfake Voice Detection Report", styles["Title"]))
+    elements.append(Spacer(1, 10))
+
+    elements.append(Paragraph(f"Prediction: {report_data['prediction']}", styles["Normal"]))
+    elements.append(Paragraph(f"Fake Probability: {report_data['fake_probability']:.3f}", styles["Normal"]))
+    elements.append(Spacer(1, 10))
+
+    elements.append(Paragraph("Explanation:", styles["Heading2"]))
+    elements.append(Paragraph(report_data["explanation"], styles["Normal"]))
+    elements.append(Spacer(1, 10))
+
+    # Decode base64 images
+    grad_img = ImageReader(io.BytesIO(base64.b64decode(report_data["gradcam_image"])))
+    attn_img = ImageReader(io.BytesIO(base64.b64decode(report_data["attention_image"])))
+
+    elements.append(Paragraph("Grad-CAM:", styles["Heading2"]))
+    elements.append(RLImage(grad_img, width=400, height=200))
+
+    elements.append(Spacer(1, 10))
+
+    elements.append(Paragraph("Attention:", styles["Heading2"]))
+    elements.append(RLImage(attn_img, width=400, height=200))
+
+    doc.build(elements)
+    buffer.seek(0)
+
+    return buffer
 
 
-def _write_report_pdf(report_data: dict) -> Path:
-    pdf_path = XAI_DIR / "forensic_report.pdf"
-    grad_path = Path(report_data["gradcam_path"])
-    attn_path = Path(report_data["attention_path"])
+@app.post("/api/download-pdf")
+def download_pdf():
+    data = request.json
 
-    with PdfPages(pdf_path) as pdf:
-        header_lines = [
-            "Digital Forensics Voice Authenticity Report",
-            "",
-            f"Generated at: {report_data['timestamp_utc']}",
-            f"Audio file: {report_data['audio_filename']}",
-            f"Prediction: {report_data['prediction']}",
-            f"Fake probability: {report_data['fake_probability']:.4f}",
-            f"Threshold: {report_data.get('threshold', 0.5):.2f}",
-            "",
-            "AI Explanation:",
-        ]
-        wrapped_explain: list[str] = []
-        for para in str(report_data["explanation"]).splitlines() or [""]:
-            wrapped_explain.extend(textwrap.wrap(para, width=110) or [""])
+    pdf_buffer = generate_pdf_in_memory(data)
 
-        all_lines = header_lines + wrapped_explain
-        lines_per_page = 45
-        for start in range(0, len(all_lines), lines_per_page):
-            fig = plt.figure(figsize=(8.27, 11.69))
-            fig.patch.set_facecolor("white")
-            plt.axis("off")
-            page_lines = all_lines[start : start + lines_per_page]
-            y = 0.97
-            for line in page_lines:
-                size = 12 if line == "Digital Forensics Voice Authenticity Report" else 9.5
-                color = "#111111" if start == 0 and y > 0.75 else "#243b53"
-                plt.text(0.05, y, line, fontsize=size, va="top", ha="left", color=color)
-                y -= 0.02
-            pdf.savefig(fig, bbox_inches="tight")
-            plt.close(fig)
-
-        if grad_path.exists():
-            fig = plt.figure(figsize=(11.69, 8.27))
-            plt.imshow(mpimg.imread(grad_path))
-            plt.title("Grad-CAM Evidence Overlay")
-            plt.axis("off")
-            pdf.savefig(fig, bbox_inches="tight")
-            plt.close(fig)
-
-        if attn_path.exists():
-            fig = plt.figure(figsize=(11.69, 8.27))
-            plt.imshow(mpimg.imread(attn_path))
-            plt.title("Attention Dynamics")
-            plt.axis("off")
-            pdf.savefig(fig, bbox_inches="tight")
-            plt.close(fig)
-
-    return pdf_path
+    return send_file(
+        pdf_buffer,
+        mimetype="application/pdf",
+        as_attachment=True,
+        download_name="deepfake_report.pdf"
+    )
 
 
 @app.post("/api/analyze")
@@ -926,35 +962,18 @@ def analyze_audio():
     report_json = XAI_DIR / "latest_report.json"
     report_json.write_text(json.dumps(report_data, ensure_ascii=False), encoding="utf-8")
 
-    return jsonify(
-        {
-            "prediction": result["prediction"],
-            "fake_probability": result["fake_probability"],
-            "threshold": result["threshold"],
-            "explanation": result["explanation"],
-            "gradcam_image": gradcam_base64,
-            "attention_image": attention_base64,
-            "timestamp_utc": timestamp_utc,
-            "report_download_url": "/download/report/pdf",
-            "debug_summary": result["debug"],
-        }
-    )
-
-
-@app.get("/download/report")
-def download_report_doc():
-    report_json = XAI_DIR / "latest_report.json"
-    if not report_json.exists():
-        return jsonify({"error": "No analysis report available yet. Run analysis first."}), 404
-
-    report_data = json.loads(report_json.read_text(encoding="utf-8"))
-    report_doc_path = _write_report_doc(report_data)
-    return send_file(
-        report_doc_path,
-        mimetype="application/msword",
-        as_attachment=True,
-        download_name=f"forensic_report_{datetime.now(timezone.utc).strftime('%Y%m%d_%H%M%S')}.doc",
-    )
+   return jsonify(
+   {
+        "prediction": result["prediction"],
+        "fake_probability": result["fake_probability"],
+        "threshold": result["threshold"],
+        "explanation": result["explanation"],
+        "gradcam_image": result["gradcam_image"],
+        "attention_image": result["attention_image"],
+        "timestamp_utc": timestamp_utc,
+        "debug_summary": result["debug"],
+    }
+)
 
 
 @app.get("/download/report/pdf")

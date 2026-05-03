@@ -362,18 +362,25 @@ def run_single_audio_pipeline(audio_path: str, model_path: str, gemini_model: st
     print(f"[pipeline] uploaded_file={audio_path}")
     print(f"[pipeline] chunks_extracted={len(features)}")
 
-    probs: list[float] = []
-    inputs: list[torch.Tensor] = []
-    chunk_attn: list[float] = []
+    inputs = []
 
+    # Prepare batch
+    for mel in features:
+        x = torch.tensor(mel, dtype=torch.float32).unsqueeze(0).unsqueeze(0)
+        inputs.append(x)
+    
+    # 🔥 Stack all chunks into one batch
+    batch = torch.cat(inputs, dim=0).to(device)
+    
+    # Run model ONCE
     with torch.no_grad():
-        for idx, mel in enumerate(features):
-            #print(f"[pipeline] chunk[{idx}] mel_shape={tuple(mel.shape)}")
-            x = torch.tensor(mel, dtype=torch.float32).unsqueeze(0).unsqueeze(0).to(device)
-            inputs.append(x)
-            logits, attn = model(x, return_attention=True)
-            probs.append(float(torch.sigmoid(logits).item()))
-            chunk_attn.append(float(attn.mean().item()))
+        logits, attn = model(batch, return_attention=True)
+    
+    # Convert outputs
+    probs = torch.sigmoid(logits).cpu().numpy().flatten().tolist()
+    
+    # Attention per chunk
+    chunk_attn = attn.mean(dim=1).cpu().numpy().tolist()
 
     attn_weights = np.asarray(chunk_attn, dtype=np.float32)
     attn_weights = attn_weights / (attn_weights.sum() + 1e-8)
@@ -385,7 +392,7 @@ def run_single_audio_pipeline(audio_path: str, model_path: str, gemini_model: st
 
     best_idx = int(np.argmax(probs))
     print(f"[pipeline] highest_probability_chunk_index={best_idx}")
-    x_best = inputs[best_idx]
+    x_best = batch[best_idx].unsqueeze(0)
     mel_best = features[best_idx]
 
     cam, attn_map, _ = gradcam_for_sample(model, x_best)

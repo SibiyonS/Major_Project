@@ -42,10 +42,6 @@ GEMINI_API_KEYS = [
 ]
 ALLOWED_AUDIO_EXTENSIONS = {"wav", "mp3", "flac", "m4a", "ogg"}
 
-device = "cuda" if torch.cuda.is_available() else "cpu"
-model = load_model(model_path, device)
-model.eval()
-
 def _load_runtime_threshold(default: float = 0.563) -> float:
     summary_path = MODELS_DIR / "summary.json"
     if not summary_path.exists():
@@ -245,6 +241,9 @@ def load_model(model_path: str, device: str) -> CnnBiLstmDetector:
     model.eval()
     return model
 
+device = "cuda" if torch.cuda.is_available() else "cpu"
+model = load_model(DEFAULT_MODEL_PATH, device)
+
 import numpy as np
 from typing import Tuple, Dict, List
 
@@ -344,8 +343,6 @@ def classify_audio_from_chunks(
     }
 
     return label, float(score), debug
-
-
 
 '''def _publish_latest_images(grad_path: Path, attn_path: Path):
     shutil.copy2(grad_path, XAI_DIR / "gradcam_overlay.png")
@@ -958,15 +955,11 @@ def analyze_audio():
         "fake_probability": result["fake_probability"],
         "threshold": result["threshold"],
         "explanation": result["explanation"],
-        "gradcam_path": result["gradcam_path"],
-        "attention_path": result["attention_path"],
+        "gradcam_image": result["gradcam_image"],
+        "attention_image": result["attention_image"],
         "timestamp_utc": timestamp_utc,
     }
-    report_json = XAI_DIR / "latest_report.json"
-    report_json.write_text(json.dumps(report_data, ensure_ascii=False), encoding="utf-8")
-
-   return jsonify(
-   {
+   return jsonify({
         "prediction": result["prediction"],
         "fake_probability": result["fake_probability"],
         "threshold": result["threshold"],
@@ -975,8 +968,7 @@ def analyze_audio():
         "attention_image": result["attention_image"],
         "timestamp_utc": timestamp_utc,
         "debug_summary": result["debug"],
-    }
-)
+    })
 
 
 @app.get("/download/report/pdf")

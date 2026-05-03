@@ -911,8 +911,9 @@ def download_report_pdf():
         download_name=f"forensic_report_{datetime.now(timezone.utc).strftime('%Y%m%d_%H%M%S')}.pdf",
     )
 
+import os
 
 if __name__ == "__main__":
     XAI_DIR.mkdir(parents=True, exist_ok=True)
-    print("Starting Audio Authenticity web app on http://127.0.0.1:7860")
-    app.run(host="127.0.0.1", port=7860, debug=False)
+    port = int(os.environ.get("PORT", 10000))
+    app.run(host="0.0.0.0", port=port)

@@ -412,43 +412,39 @@ def run_single_audio_pipeline(audio_path: str, model_path: str, gemini_model: st
     )
     attention_path = save_attention_plot(attn_weights, out_path=attn_path)'''
     gradcam_base64 = gradcam_to_base64(
-    mel=mel_best,
-    cam=cam,
-    attn=attn_map,
-    title=f"Grad-CAM | Prediction={pred} | fake_prob={score:.3f}",
-    cfg=cfg,
-    audio_path=audio_path,
-)
+        mel=mel_best,
+        cam=cam,
+        attn=attn_map,
+        title=f"Grad-CAM | Prediction={pred} | fake_prob={score:.3f}",
+        cfg=cfg,
+        audio_path=audio_path,
+    )
 
-attention_base64 = attention_to_base64(attn_weights)
-    #_publish_latest_images(overlay_path, attention_path)
-
-    #api_key = gemini_api_key or os.getenv("GEMINI_API_KEY", "")
+    attention_base64 = attention_to_base64(attn_weights)
     try:
         explanation = generate_reason_with_gemini(
-        pred,
-        score,
-        base64_to_pil(gradcam_base64),
-        base64_to_pil(attention_base64),
-        gemini_model
-)
+            pred,
+            score,
+            base64_to_pil(gradcam_base64),
+            base64_to_pil(attention_base64),
+            gemini_model
+        )
     except Exception as e:
         explanation = (
-            f"Gemini failed: {e}\n"
-            f"Prediction: {pred} (score={score:.3f}, threshold={threshold:.2f}).\n"
-            "Grad-CAM and attention outputs are generated and saved."
+        f"Gemini failed: {e}\n"
+        f"Prediction: {pred} (score={score:.3f}, threshold={threshold:.2f}).\n"
+        "Grad-CAM and attention outputs are generated and saved."
         )
 
     return {
-    "prediction": pred,
-    "fake_probability": score,
-    "threshold": threshold,
-    "debug": debug,
-    "explanation": explanation,
-    "gradcam_image": gradcam_base64,
-    "attention_image": attention_base64,
-}
-
+        "prediction": pred,
+        "fake_probability": score,
+        "threshold": threshold,
+        "debug": debug,
+        "explanation": explanation,
+        "gradcam_image": gradcam_base64,
+        "attention_image": attention_base64,
+    }
 
 def _is_allowed_file(filename: str) -> bool:
     return "." in filename and filename.rsplit(".", 1)[1].lower() in ALLOWED_AUDIO_EXTENSIONS
